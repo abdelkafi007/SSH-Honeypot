@@ -23,6 +23,6 @@ docker run -d \
   -v "$SCRIPT_DIR/tty:/home/cowrie/cowrie-git/var/lib/cowrie/tty:Z" \
   cowrie-honeypot:custom
 
-echo "[✓] Cowrie is now listening on 0.0.0.0:2222!"
+echo "[+] Cowrie is now listening on 0.0.0.0:2222"
 echo "[*] Live logs: docker logs -f cowrie-honeypot"
 echo "[*] JSON telemetry output: $SCRIPT_DIR/logs/cowrie.json"

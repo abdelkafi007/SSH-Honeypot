@@ -3,4 +3,4 @@ set -e
 
 echo "[+] Building custom Cowrie Honeypot Docker image..."
 docker build -t cowrie-honeypot:custom .
-echo "[✓] Build complete! Image tagged as: cowrie-honeypot:custom"
+echo "[+] Build complete: cowrie-honeypot:custom"
