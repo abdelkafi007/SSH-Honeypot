@@ -1,0 +1,15 @@
+services:
+  cowrie:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cowrie-honeypot:custom
+    container_name: cowrie-honeypot
+    restart: unless-stopped
+    ports:
+      - "2222:2222"
+    volumes:
+      - ./logs:/home/cowrie/cowrie-git/var/log/cowrie:Z
+      - ./downloads:/home/cowrie/cowrie-git/var/lib/cowrie/downloads:Z
+      - ./tty:/home/cowrie/cowrie-git/var/lib/cowrie/tty:Z
+      - ./etc/cowrie.cfg:/home/cowrie/cowrie-git/etc/cowrie.cfg:ro,Z
