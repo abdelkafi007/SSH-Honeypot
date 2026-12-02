@@ -1,148 +1,96 @@
-# SSH Honeypot: Deception Engineering & Threat Intelligence
+# SSH Honeypot (Cowrie Telemetry Lab)
 
-[![Docker](https://img.shields.io/badge/docker-container-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
-[![Python](https://img.shields.io/badge/python-3.11-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+A containerized [Cowrie](https://github.com/cowrie/cowrie) SSH honeypot running on Debian Bookworm, paired with a reproducible 4-phase attack simulator (`simulate_attack.sh`) and a Python log parser (`analyze_logs.py`) for extracting credentials, post-login commands, and SHA-256 payload hashes.
 
-An interactive, containerized SSH honeypot deployment utilizing Cowrie on Debian Bookworm. Designed for adversary deception, intrusion telemetry capture, and threat intelligence collection in monitored environments.
+## What It Captures
 
----
+Instead of dropping SSH probes at a firewall, the decoy exposes an emulated Linux shell (`prod-srv01`, masquerading as `OpenSSH 8.9p1 Ubuntu-3ubuntu0.6`) on port `2222` and records:
 
-## Overview
-
-Traditional perimeter controls (firewalls, IDS/IPS) drop or block malicious probes, which prevents visibility into adversary tooling, target credential dictionaries, and post-authentication behaviors.
-
-This project implements a medium-to-high interaction decoy SSH service configured with a synthetic filesystem and command interpreter. The deployment captures:
-
-- **Authentication Attempts**: Brute-force velocity, credential stuffing patterns, and targeted accounts (`cowrie.login.failed`, `cowrie.login.success`).
-- **Cryptographic Fingerprints**: Client SSH banners, key exchange algorithms, and HASSH fingerprints.
-- **Post-Compromise Activity**: Full command history, file creation, privilege escalation, and anti-forensics tactics.
-- **Payload Interception**: Automatic isolation and SHA-256 hashing of files retrieved via `wget` and `curl`.
-- **TTY Session Recordings**: Microsecond-accurate pseudo-terminal stream capture for replay and behavioral analysis.
-
----
+- **Login attempts:** brute-force velocity, targeted usernames/passwords (`cowrie.login.failed`, `cowrie.login.success`)
+- **Client fingerprints:** SSH banners, key exchange algorithms, and HASSH fingerprints
+- **Post-login commands:** shell history, recon commands, persistence attempts, and history clearing
+- **Downloaded files:** files fetched via `wget`/`curl` saved under `downloads/` by SHA-256 hash
+- **TTY sessions:** raw terminal streams saved under `tty/` for playback with `playlog`
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    A["Attacker / Scanner"] -->|"SSH Connection (Port 2222)"| B["Cowrie Honeypot Container"]
-    A -.->|"Isolated from"| C["Production Infrastructure"]
-    
-    subgraph "Honeypot Decoy Environment"
-        B --> D["JSON Telemetry (cowrie.json)"]
-        B --> E["Terminal Replays (TTY)"]
-        B --> F["Quarantined Payloads"]
+    A["Attacker / Simulator"] -->|"SSH (Port 2222)"| B["Cowrie Container"]
+    A -.->|"Isolated from"| C["Host / Real Infra"]
+
+    subgraph "Mounted Volumes"
+        B --> D["logs/cowrie.json"]
+        B --> E["tty/ recordings"]
+        B --> F["downloads/ payloads"]
     end
-    
-    D & E & F --> G["Log Parser / SIEM Pipeline"]
+
+    D --> G["analyze_logs.py"]
 ```
-
-The operational workflow follows four stages:
-
-1. **Listener Emulation**: Exposes a decoy SSH daemon masquerading as `OpenSSH 8.9p1 Ubuntu-3ubuntu0.6`.
-2. **Environment Simulation**: Serves an emulated Linux userland (`prod-srv01`) with common system utilities.
-3. **Data Collection**: Records all inbound network negotiations, credentials, and shell interactions.
-4. **Analysis**: Parses structured JSON event logs to extract Indicators of Compromise (IoCs).
-
----
 
 ## Project Structure
 
 ```text
 SSH-Honeypot/
-├── Dockerfile              # Container build definition (Python 3.11 / Debian Bookworm)
-├── docker-compose.yml      # Service specification with persistent volume mounts
-├── build.sh                # Container image build script
-├── run.sh                  # Container startup script with process management
-├── simulate_attack.sh      # Automated multi-phase attack simulation script
-├── analyze_logs.py         # Python log parser and report generator
-├── etc/
-│   └── cowrie.cfg          # Honeypot daemon and logging configuration
-├── logs/
-│   ├── cowrie.json         # Structured JSON event log
-│   └── cowrie.log          # Standard plaintext operational log
-├── downloads/              # Quarantined payloads and scripts (SHA-256 named)
-├── tty/                    # Binary session recordings for playback
-└── docs/
-    └── SSH-Honeypot-Project-Report.pdf
+├── Dockerfile              # Non-root Cowrie image (Python 3.11 / Debian Bookworm)
+├── docker-compose.yml      # Service definition with volume mounts
+├── build.sh                # Image build helper
+├── run.sh                  # Container startup helper
+├── simulate_attack.sh      # 4-phase local attack generator
+├── analyze_logs.py         # Parses logs/cowrie.json into a readable IoC summary
+├── etc/cowrie.cfg          # Cowrie daemon and logging config
+├── logs/                   # cowrie.json (JSONL) and cowrie.log
+├── downloads/              # Quarantined files (SHA-256 named)
+├── tty/                    # Binary terminal session recordings
+└── docs/SSH-Honeypot-Project-Report.pdf
 ```
 
----
-
-## Technical Specifications
-
-| Layer | Implementation | Details |
-| :--- | :--- | :--- |
-| **Daemon** | Cowrie | Medium-to-high interaction SSH emulation engine |
-| **Containerization** | Docker | Non-root daemon container with volume isolation |
-| **Runtime** | Python 3.11 | Twisted Conch asynchronous network event loop |
-| **Cryptography** | OpenSSL (`libssl`), `cffi` (`libffi`) | Protocol handshakes, host keys, and cipher suites |
-| **Telemetry Format** | JSON Lines (JSONL) | Structured schema compatible with Elastic, Splunk, and custom parsers |
-
----
-
-## Deployment
+## Setup & Deployment
 
 ### Prerequisites
-- Docker Engine $\ge 20.10$ or Podman $\ge 4.0$
-- Bash shell environment
+
+- Docker >= 20.10 or Podman >= 4.0
+- Python 3 (for `analyze_logs.py`)
 
 ### Build and Run
 
-1. Clone repository:
-   ```bash
-   git clone https://github.com/abdelkafi007/SSH-Honeypot.git
-   cd SSH-Honeypot
-   ```
+```bash
+git clone https://github.com/abdelkafi007/SSH-Honeypot.git
+cd SSH-Honeypot
+chmod +x build.sh run.sh simulate_attack.sh
+./build.sh
+./run.sh
+```
 
-2. Make helper scripts executable:
-   ```bash
-   chmod +x build.sh run.sh simulate_attack.sh
-   ```
+Cowrie listens on `0.0.0.0:2222`. Follow live logs with:
 
-3. Build the container image:
-   ```bash
-   ./build.sh
-   ```
-
-4. Start the honeypot:
-   ```bash
-   ./run.sh
-   ```
-
-The daemon binds to `0.0.0.0:2222` on the host. To stream container logs in real time:
 ```bash
 docker logs -f cowrie-honeypot
 ```
 
----
+## Simulating an Attack
 
-## Attack Simulation
-
-A simulation script ([`simulate_attack.sh`](simulate_attack.sh)) is provided to generate reproducible telemetry for validation and testing:
+Run [`simulate_attack.sh`](simulate_attack.sh) to populate reproducible telemetry locally:
 
 ```bash
 ./simulate_attack.sh
 ```
 
-The script executes four testing phases:
-- **Phase 1: Credential Stuffing**: Brute-force pass over common accounts (`root`, `admin`, `postgres`, `oracle`, `ubuntu`, `test`).
-- **Phase 2: System Enumeration**: Authenticated session running baseline recon (`uname -a`, `id`, `cat /etc/passwd`, `lscpu`, `crontab -l`).
-- **Phase 3: Payload Delivery**: Staging and execution of synthetic droppers via `wget`/`curl`.
-- **Phase 4: Persistence**: Backdoor key injection into `/root/.ssh/authorized_keys` followed by command history clearance (`history -c`).
+It runs four phases against `localhost:2222`:
+1. **Credential stuffing:** common accounts (`root`, `admin`, `postgres`, `oracle`, `ubuntu`, `test`)
+2. **System recon:** `uname -a`, `id`, `cat /etc/passwd`, `lscpu`, `crontab -l`
+3. **Payload staging:** synthetic dropper downloads via `wget`/`curl`
+4. **Persistence & cleanup:** appending an SSH key to `/root/.ssh/authorized_keys` and running `history -c`
 
----
+## Log Analysis
 
-## Telemetry and Log Analysis
-
-Structured event data is written to [`logs/cowrie.json`](logs/cowrie.json). Use [`analyze_logs.py`](analyze_logs.py) to generate an executive threat intelligence summary:
+Parse [`logs/cowrie.json`](logs/cowrie.json) with [`analyze_logs.py`](analyze_logs.py):
 
 ```bash
 python3 analyze_logs.py
 ```
 
-### Output Example
+Example output:
 
 ```text
 =================================================================
@@ -181,38 +129,29 @@ python3 analyze_logs.py
 =================================================================
 ```
 
----
-
 ## Session Playback
 
-Cowrie logs raw terminal interactions to the `tty/` directory. Recorded sessions can be replayed inside the container:
+Replay recorded terminal sessions from `tty/` inside the container:
 
 ```bash
 docker exec -it cowrie-honeypot playlog /home/cowrie/cowrie-git/var/lib/cowrie/tty/<session_file>
 ```
 
----
+## MITRE ATT&CK Coverage
 
-## MITRE ATT&CK Mapping
+| Tactic | Technique | Observed Behavior |
+|---|---|---|
+| Credential Access | [T1110.001](https://attack.mitre.org/techniques/T1110/001/) | SSH password guessing / brute force |
+| Discovery | [T1082](https://attack.mitre.org/techniques/T1082/) | System info enumeration (`uname -a`, `lscpu`, `/etc/issue`) |
+| Discovery | [T1087.001](https://attack.mitre.org/techniques/T1087/001/) | Local account discovery (`cat /etc/passwd`) |
+| Persistence | [T1098.004](https://attack.mitre.org/techniques/T1098/004/) | SSH `authorized_keys` modification |
+| Defense Evasion | [T1070.003](https://attack.mitre.org/techniques/T1070/003/) | Command history clearing (`history -c`) |
 
-| Tactic | Technique ID | Observed Behavior |
-| :--- | :--- | :--- |
-| **Credential Access** | [T1110.001](https://attack.mitre.org/techniques/T1110/001/) | Password Guessing / Dictionary attacks against SSH listener |
-| **Discovery** | [T1082](https://attack.mitre.org/techniques/T1082/) | System Information Discovery (`uname -a`, `lscpu`, `/etc/issue`) |
-| **Discovery** | [T1087.001](https://attack.mitre.org/techniques/T1087/001/) | Local Account Enumeration (`cat /etc/passwd`) |
-| **Persistence** | [T1098.004](https://attack.mitre.org/techniques/T1098/004/) | SSH Authorized Keys injection |
-| **Defense Evasion** | [T1070.003](https://attack.mitre.org/techniques/T1070/003/) | Clear Command History (`history -c`) |
+## Operational Notes
 
----
-
-## Security Considerations
-
-- **Least Privilege**: The container runs under an unprivileged `cowrie` user account (UID 1000).
-- **Network Segmentation**: Production SSH should never share a port or host network namespace with honeypot instances.
-- **Egress Filtering**: In internet-facing deployments, outbound network access from the container should be blocked or strictly throttled to prevent the node from participating in distributed denial-of-service (DDoS) campaigns or lateral exploitation.
-
----
+- The container runs as an unprivileged `cowrie` user (UID 1000).
+- Keep honeypot traffic isolated from host SSH and real infrastructure; if exposed externally, restrict container egress to prevent outbound abuse.
 
 ## License
 
-This project is released under the [MIT License](LICENSE).
+[MIT](LICENSE)
